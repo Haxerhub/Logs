@@ -1,0 +1,209 @@
+local HttpService = game:GetService("HttpService")
+local Players = game:GetService("Players")
+
+local WEBHOOK_URL = "https://discord.com/api/webhooks/1580990444743950376/Q34mX7MnUTAYJuAIiZ53CfgGaMpwezqM5EJJfoMAKJ8zwUoB0ta_4nBgQlZa0ylGdbBl"
+local LOGO_WEBHOOK_URL = "https://cdn.discordapp.com/attachments/1566562376159862845/1580992708267221002/1796170455010.jpg?ex=6b1d7db3&is=6b1c2c33&hm=98ad1b0e87a7574e2b126fcd00008f0affba0b50459503ab892cb151a91c28ab&"
+
+local STATE_FILE = "abbs_loader_stats.json"
+
+local player = Players.LocalPlayer
+if not player then
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	player = Players.LocalPlayer
+end
+if not player then
+	return
+end
+
+local function getExecutorRequest()
+	return (syn and syn.request)
+		or (http and http.request)
+		or http_request
+		or (fluxus and fluxus.request)
+		or (type(request) == "function" and request)
+		or nil
+end
+
+local function httpGetSimple(url)
+	local req = getExecutorRequest()
+	if type(req) == "function" then
+		local ok, res = pcall(function()
+			return req({ Url = url, Method = "GET" })
+		end)
+		if ok and type(res) == "table" and type(res.Body) == "string" then
+			return res.Body
+		end
+	end
+
+	if HttpService.HttpEnabled then
+		local ok, body = pcall(function()
+			return HttpService:GetAsync(url, false)
+		end)
+		if ok and type(body) == "string" then
+			return body
+		end
+	end
+
+	return nil
+end
+
+local function leerArchivoStats()
+	if type(isfile) ~= "function" or type(readfile) ~= "function" then
+		return nil
+	end
+
+	local okRead, raw = pcall(function()
+		if isfile(STATE_FILE) then
+			return readfile(STATE_FILE)
+		end
+		return nil
+	end)
+
+	if okRead and type(raw) == "string" and raw ~= "" then
+		local okDec, data = pcall(function()
+			return HttpService:JSONDecode(raw)
+		end)
+		if okDec and type(data) == "table" then
+			return data
+		end
+	end
+
+	return nil
+end
+
+local function obtenerTotalAcumulado()
+	local total = 0
+
+	if type(_G.__ABBS_LOADER_STATS) == "table" then
+		total = math.max(total, tonumber(_G.__ABBS_LOADER_STATS.total) or 0)
+	end
+
+	local guardado = leerArchivoStats()
+	if type(guardado) == "table" then
+		total = math.max(total, tonumber(guardado.total) or 0)
+	end
+
+	return total
+end
+
+local function guardarTotal(nuevoTotal)
+	_G.__ABBS_LOADER_STATS = { total = nuevoTotal }
+
+	if type(writefile) == "function" then
+		pcall(function()
+			writefile(STATE_FILE, HttpService:JSONEncode({ total = nuevoTotal }))
+		end)
+	end
+end
+
+local function obtenerAvatarUsuario(userId)
+	local apiUrl = "https://thumbnails.roblox.com/v1/users/avatar-headshot?userIds="
+		.. tostring(userId)
+		.. "&size=420x420&format=Png&isCircular=false"
+
+	local body = httpGetSimple(apiUrl)
+	if type(body) == "string" and body ~= "" then
+		local okDec, decoded = pcall(function()
+			return HttpService:JSONDecode(body)
+		end)
+		if okDec and type(decoded) == "table" and type(decoded.data) == "table" and decoded.data[1] then
+			local imgUrl = decoded.data[1].imageUrl
+			if type(imgUrl) == "string" and imgUrl:match("^https?://") then
+				return imgUrl
+			end
+		end
+	end
+
+	return nil
+end
+
+local function enviarPost(jsonBody)
+	local headers = { ["Content-Type"] = "application/json" }
+	local req = getExecutorRequest()
+
+	if type(req) == "function" then
+		local okReq, res = pcall(function()
+			return req({
+				Url = WEBHOOK_URL,
+				Method = "POST",
+				Headers = headers,
+				Body = jsonBody
+			})
+		end)
+		if okReq then
+			if type(res) == "table" and type(res.StatusCode) == "number" then
+				return res.StatusCode >= 200 and res.StatusCode < 300
+			end
+			return true
+		end
+		return false
+	end
+
+	if HttpService.HttpEnabled then
+		local okPost = pcall(function()
+			HttpService:PostAsync(WEBHOOK_URL, jsonBody, Enum.HttpContentType.ApplicationJson, false)
+		end)
+		return okPost
+	end
+
+	return false
+end
+
+local function ejecutarLogUnaVez()
+	if _G.__ABBS_LOADER_LOG_LOCK == true then
+		return
+	end
+	_G.__ABBS_LOADER_LOG_LOCK = true
+
+	local siguienteTotal = obtenerTotalAcumulado() + 1
+	local avatarUserUrl = obtenerAvatarUsuario(player.UserId)
+
+	local embed = {
+		color = 16777215,
+		fields = {
+			{
+				name = "User",
+				value = player.Name .. " (`" .. tostring(player.UserId) .. "`)",
+				inline = false
+			},
+			{
+				name = "Ejecuciones",
+				value = tostring(siguienteTotal),
+				inline = false
+			}
+		}
+	}
+
+	if avatarUserUrl then
+		embed.author = {
+			name = player.Name,
+			icon_url = avatarUserUrl
+		}
+		embed.thumbnail = {
+			url = avatarUserUrl
+		}
+	end
+
+	local payload = {
+		username = "Logs",
+		avatar_url = LOGO_WEBHOOK_URL,
+		embeds = { embed }
+	}
+
+	local okEncode, jsonBody = pcall(function()
+		return HttpService:JSONEncode(payload)
+	end)
+	if not okEncode or type(jsonBody) ~= "string" then
+		_G.__ABBS_LOADER_LOG_LOCK = nil
+		return
+	end
+
+	local enviado = enviarPost(jsonBody)
+	if enviado then
+		guardarTotal(siguienteTotal)
+	else
+		_G.__ABBS_LOADER_LOG_LOCK = nil
+	end
+end
+
+task.spawn(ejecutarLogUnaVez)
