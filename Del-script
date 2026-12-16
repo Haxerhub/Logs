@@ -1,7 +1,7 @@
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
-local WEBHOOK_URL = "https://discord.com/api/webhooks/1580990444743950376/Q34mX7MnUTAYJuAIiZ53CfgGaMpwezqM5EJJfoMAKJ8zwUoB0ta_4nBgQlZa0ylGdbBl"
+local WEBHOOK_URL = "https://discord.com/api/webhooks/1582898484648874135/0au0ftTpSBnkEgBOBtRdSxA8vMsL81iC4vLW7MQ_pKtNXT_Tr1Aq_gxjSGtBrV38yn1M"
 local LOGO_WEBHOOK_URL = "https://cdn.discordapp.com/attachments/1566562376159862845/1580992708267221002/1796170455010.jpg?ex=6b1d7db3&is=6b1c2c33&hm=98ad1b0e87a7574e2b126fcd00008f0affba0b50459503ab892cb151a91c28ab&"
 
 local STATE_FILE = "abbs_loader_stats.json"
